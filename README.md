@@ -8,6 +8,8 @@ The purpose of this project is to bridge the gap between an AI agent and music h
 
 ## Installation
 
+__IMPORTANT:__ Rename the `ghost_musician_ai` folder to just `ghost_musician` before using it with agents. Due to the history of this project, the name of the repo had to be changed at one point and you will have a better time, especially if you use local models, with agents and the models they invoke if you just rename the project folder.
+
 This project uses Python 3.9.6. Simply run `./setup.sh` in your terminal in the directory of this project and all requirements will be installed. This will ensure you have the MIDI packages needed to send commands to outboard devices.
 
 ## Example Use Case

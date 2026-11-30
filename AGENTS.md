@@ -7,7 +7,7 @@ This project enables AI agents to compose and perform music directly on physical
 ## Environment
 
 - Use `.venv/bin/python`.
-- MIDI libraries: mido and python-rtmidi.
+- MIDI libraries: `mido` and `python-rtmidi`.
 - Default MIDI output: `OP-1`.
 - Default MIDI channel: 1.
 
