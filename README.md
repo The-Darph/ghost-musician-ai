@@ -2,31 +2,25 @@
 
 > A bridge between local or remote AI models and physical musical hardware
 
-This is not a project meant to create music for you. This is not a project where you get to wish for a song and it gets made for you. This is a tool to be used as part of a creative act.
+Ghost Musician is a Python library and command-line application in development. The calling agent supplies the musical ideas as a structured score. Ghost Musician will validate the score and translate it into timed MIDI messages for physical instruments.
 
-The purpose of this project is to bridge the gap between an AI agent and music hardware that supports MIDI over USB. The idea is that you can have something like the Rabbit R1 do something useful by connecting it to OpenClaw, running your own local model or using a commercial one, and simply telling it to play certain types of music like you would a session player.
+The project is meant to be part of a creative act. You might ask an agent for a spooky four-bar melody, record the result from a hardware synth, and decide what to loop or play over.
 
 ## Installation
 
-__IMPORTANT:__ Rename the `ghost_musician_ai` folder to just `ghost_musician` before using it with agents. Due to the history of this project, the name of the repo had to be changed at one point and you will have a better time, especially if you use local models, with agents and the models they invoke if you just rename the project folder.
+From the repository root, run `./setup.sh` with Python 3.9 or newer available as `python3`. The script creates or reuses `.venv` and installs the project in editable mode.
 
-This project uses Python 3.9.6. Simply run `./setup.sh` in your terminal in the directory of this project and all requirements will be installed. This will ensure you have the MIDI packages needed to send commands to outboard devices.
+```bash
+.venv/bin/ghost-musician --help
+.venv/bin/ghost-musician --version
+.venv/bin/python -m ghost_musician --version
+.venv/bin/python -m unittest discover -s tests -v
+```
 
-## Example Use Case
+The package is importable as `ghost_musician`. The current CLI exposes help and version information. Score validation, instrument discovery, and playback are pending.
 
-You can open up a chat with your Rabbit R1 or any phone app that has a connection to an agent running on your computer and tell it "play me a spooky 4 bar melody". The instruction gets sent over USB to your hardware synth that support MIDI over USB, you record it, and you, the musician, make musican choices about whether to loop it, play over it, and manipulate that how you like.
+## Where to pick up
 
-I did not create this for people to have AI write music for them. I made it so that I and others could experiment with getting music made that was unexpected. The generated notes are meant to be *part* of a song, not the full song itself.
+Start with a one-measure score fixture in 6/8 that contains a fractional note position and a control change. Decide how the JSON declares its schema version and what a beat means in that fixture. Write down the expected validation result before implementing the parser. See sections 5, 6, 10, and 20 of [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Compatibility
-
-Right now, as of the v0.0.1 release, it requires you to do all the legwork of getting a local model set up, getting OpenClaw set up, then setting up a system that lets you send directives from your phone or other device to your computer. The code here only instructs the model to look for an OP-1 and play that.
-
-## Future Releases
-
-In the future I plan to add support for:
-
-- More OP-1 capabilities
-- A more in-depth and easy setup explanation
-- EP-133 K.O. II support
-- TP-7 support
+See [AGENTS.md](AGENTS.md) for development instructions and the [portable skill](skills/ghost-musician/SKILL.md) for the planned agent workflow.
