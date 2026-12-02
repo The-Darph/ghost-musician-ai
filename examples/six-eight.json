@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "bpm": 120,
+  "time_signature": [6, 8],
+  "defaults": {"velocity": 80},
+  "patterns": {
+    "phrase": {
+      "measures": 1,
+      "notes": [{"beat": 0.5, "note": 60, "duration": 2.5}],
+      "events": [{"beat": 1.5, "type": "control_change", "control": 74, "value": 64}]
+    }
+  },
+  "arrangement": [{"pattern": "phrase", "repeat": 2}]
+}

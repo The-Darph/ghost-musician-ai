@@ -28,12 +28,13 @@ Ghost Musician will also serve as the foundation for Ghost Conductor, a separate
 
 ### 3.1 Initial Release
 
-The initial release will provide:
+The initial-release implementation includes:
 
 - An installable Python package.
 - A reusable Python library.
 - A command-line interface.
 - A versioned JSON composition format.
+- Import of supported Standard MIDI Files.
 - MIDI communication through Mido and python-rtmidi.
 - Configurable BPM and time signatures.
 - Single-measure and multi-measure musical patterns.
@@ -87,33 +88,15 @@ Ghost Musician consists of a reusable execution library with a command-line inte
 
 The CLI is a consumer of the library, not the primary location of application logic.
 
-The conceptual execution pipeline is:
+The execution pipeline is:
 
+```text
+JSON score -> validate -> compile --+
+                                    +-> Timeline -> route -> schedule -> physical MIDI outputs
+Standard MIDI File -> import -------+
 ```
-Caller
-  |
-  | JSON composition or Python API
-  v
-Parser and Validator
-  |
-  v
-Score Compiler
-  |
-  v
-Unified MIDI Event Timeline
-  |
-  v
-Performance Scheduler
-  |
-  v
-MIDI Output Management
-  |
-  v
-Mido / python-rtmidi
-  |
-  v
-Physical MIDI Instruments
-```
+
+The CLI validates either input independently of playback. JSON validation stops at the parser; MIDI validation parses and imports the file into a timeline. Playback uses the same routing and scheduler for both inputs.
 
 ### 4.1 Parser and Validator
 
@@ -182,7 +165,7 @@ The format should allow a language model to express musical ideas without calcul
 
 JSON is the primary interchange format for musical compositions.
 
-The composition schema will be versioned.
+The current JSON schema requires integer `schema_version: 1`.
 
 A composition supports:
 
@@ -198,7 +181,7 @@ A composition supports:
 
 Property names should be explicit and understandable. Excessively abbreviated properties and positional arrays should be avoided when they introduce ambiguity for language models.
 
-The exact schema and schema version representation will be finalized during implementation.
+The [README](README.md#score-format-version-1) documents required fields and ranges. Score defaults supply omitted note durations and velocities. Patterns may omit their note and event arrays, and arrangement entries default to one repetition.
 
 ### 5.2 Musical Timing
 
@@ -214,7 +197,7 @@ Fractional beat positions and durations must be supported.
 
 The scheduler is responsible for translating musical timing into real-time execution timing.
 
-The exact interpretation of beat units in non-quarter-note time signatures, numeric precision, and timing calculations must be documented during schema design.
+Positions and durations use quarter-note beats in every meter. A measure lasts `4 × numerator / denominator` beats. For example, a 6/8 measure lasts three quarter-note beats. Starts must fall before the pattern end, and a note may end exactly there. JSON numbers use Python's standard numeric decoding, and the compiler converts them to fractions for timeline arithmetic.
 
 ### 5.3 Notes
 
@@ -268,10 +251,11 @@ Pattern definitions allow repeated musical phrases to be expressed once rather t
 
 An arrangement defines the order in which patterns are performed and the number of times each pattern is repeated.
 
-The following is an illustrative composition:
+The following is a version 1 composition:
 
 ```json
 {
+  "schema_version": 1,
   "bpm": 110,
   "time_signature": [4, 4],
   "defaults": {
@@ -306,8 +290,6 @@ The following is an illustrative composition:
 ```
 
 This represents an eight-measure composition consisting of four repetitions of pattern A, two repetitions of pattern B, and two additional repetitions of pattern A.
-
-This example illustrates the intended representation. It is not a finalized schema.
 
 ## 6. Unified MIDI Event Timeline
 
@@ -365,6 +347,14 @@ The meaning of a particular control-change number depends on the receiving instr
 
 The scheduler must not block the execution of other events while a note is sounding.
 
+### 6.1 Standard MIDI File import
+
+`load_midi_file(path)` uses Mido to read type 0 and type 1 Standard MIDI Files with positive ticks per quarter note. It merges tracks in Mido playback order, retaining channel numbers, note release velocities, tempo changes, and trailing silence. The default is 120 BPM, and tempo events at tick zero set the initial tempo. A zero-velocity note-on becomes a note-off. The scheduler applies later tempo changes when calculating deadlines.
+
+The importer accepts note-on, note-off, and control change. It uses tempo metadata and skips other metadata, including MIDI port metadata. Type 2, SMPTE timing, and messages such as program changes, pitch bends, or SysEx produce structured errors.
+
+For compiled JSON scores, simultaneous events are ordered note-off, control change, then note-on, with stable order within each type. Imported MIDI events retain merged file order at a shared position.
+
 ## 7. Multiple Instruments
 
 Ghost Musician must support multiple MIDI output connections within a single performance.
@@ -384,7 +374,7 @@ The implementation must account for:
 - Shared musical timing.
 - Coordinated performance interruption and cleanup.
 
-The exact representation of multiple instrument assignments and parallel musical arrangements remains an implementation decision.
+A JSON arrangement sequences pattern entries. A pattern can name a configured instrument alias, and an individual note or control change can override it. Events with different aliases can share a beat within one pattern. For an unassigned event, routing uses the caller's selected alias or exact port name, or the sole available output. An imported MIDI file uses one selected output and retains each event's original channel.
 
 Timing accuracy across physical USB MIDI devices must be measured during hardware testing. The application must not assume sample-accurate synchronization or hard real-time guarantees.
 
@@ -400,33 +390,18 @@ Port discovery must be available independently of performance execution.
 
 ### 8.2 Instrument Configuration
 
-An instrument configuration associates a meaningful name with a MIDI output port, MIDI channel, and optional instrument profile.
+Instrument configuration is an explicit local JSON file. The library reads it with `load_instruments(path)`. The CLI takes `--config PATH` on `instruments describe` and `play`. Configuration is optional and the application does not search any default path.
 
-Illustrative configuration:
-
-```toml
-[instruments.synth]
-port = "OP-1"
-channel = 1
-profile = "op-1-field"
-
-[instruments.drums]
-port = "EP-133"
-channel = 10
-profile = "ep-133"
+```json
+{
+  "instruments": {
+    "synth": {"port": "Example Synth", "channel": 1},
+    "drums": {"port": "Example Drum Machine", "channel": 10}
+  }
+}
 ```
 
-The port names and channels above are illustrative.
-
-The application should support zero-configuration operation when an available instrument can be identified unambiguously.
-
-When multiple instruments are available, callers must be able to select an instrument explicitly or use configured instrument aliases.
-
-The application must not silently substitute one instrument for another.
-
-Machine-specific instrument configurations must remain separate from the application source code.
-
-The configuration format, file locations, channel-numbering convention, defaults, and configuration precedence will be finalized during implementation.
+Port names must match discovery exactly. Config channels are 1–16 and default to 1. Mido messages use 0–15 internally. An alias takes precedence when a selection matches both an alias and a port name. Unavailable or ambiguous outputs produce errors. Keep machine-specific config outside source control. The repository ignores the root-level name `instruments.local.json`.
 
 ### 8.3 Instrument Profiles
 
@@ -522,7 +497,7 @@ Cleanup failures must be reported. The application must not guarantee that notes
 
 A score must be reusable across multiple performance instances without requiring regeneration.
 
-The CLI will initially block until a performance completes, stops, or fails.
+The CLI and Python player block until a performance completes, stops, or fails.
 
 The Python library should be designed so that nonblocking execution and modification of active performances can be introduced later.
 
@@ -623,65 +598,27 @@ Structured JSON output must be available for automated callers and language mode
 
 In structured output mode, diagnostic logging must be directed to standard error so that standard output remains machine-readable.
 
-The exact command syntax and argument definitions will be finalized during implementation.
+The implemented CLI accepts `play` and `validate` with exactly one of `--score PATH` or `--stdin`. File extensions `.mid` and `.midi` select MIDI import. Standard input accepts UTF-8 JSON. `play` also accepts `--instrument NAME` and `--config PATH`. `instruments describe [NAME]` accepts `--config PATH`. Each subcommand accepts `--json` for machine-readable results.
 
 ## 12. Execution Reporting
 
-The application must return accurate, structured execution results.
+The blocking player returns a `PerformanceResult` with `status` (`completed`, `stopped`, or `failed`), `interrupted`, opened `ports`, `duration_beats` as a string, `scheduled_seconds`, `elapsed_seconds`, `messages_sent`, `cleanup_messages_sent`, `active_notes_remaining`, and `cleanup_errors`. The Python result includes optional `error` and `error_code` fields. CLI JSON represents an error with a code and message. Input and routing errors can return before a full playback result exists.
 
-Results should include, where applicable:
-
-- Performance status.
-- Instruments and MIDI ports used.
-- Musical duration.
-- Scheduled performance duration.
-- Actual elapsed execution time.
-- Number of MIDI messages transmitted.
-- Whether playback completed or was interrupted.
-- Active-note cleanup status.
-- Errors and partial execution information.
-
-Illustrative result:
-
-```json
-{
-  "status": "completed",
-  "instruments": ["synth"],
-  "measures": 8,
-  "bpm": 110,
-  "scheduled_duration": 17.45,
-  "elapsed_seconds": 17.46,
-  "messages_sent": 64,
-  "active_notes_remaining": 0
-}
-```
-
-The CLI must use meaningful process exit codes in addition to structured execution results.
-
-A successful result indicates that the application completed its scheduled MIDI transmission. It does not establish that the receiving instrument produced audible sound or successfully performed an undocumented device-specific action.
-
-The application must never report simulated playback as actual MIDI execution.
+CLI exit codes are 0 for completion, 1 for failure, 2 for command usage errors, and 130 for interruption with successful cleanup. Successful sends count MIDI messages accepted by the backend. Audibility and device-specific effects require independent verification.
 
 ## 13. Python Library Interface
 
-The core application functionality must be available through an importable Python library.
+The package exposes these library entry points:
 
-The library should expose functionality for:
+| Operation | Public interface |
+| --- | --- |
+| Parse JSON and compile it | `parse_score(text)`, `compile_score(score)` |
+| Import a Standard MIDI File | `load_midi_file(path)` |
+| Discover, configure, and resolve outputs | `discover_outputs()`, `load_instruments(path)`, `resolve_instrument(...)` |
+| Prepare routed Mido messages and open ports | `route_timeline(timeline, ...)`, `open_outputs(routed)` |
+| Execute and retrieve the result | `play_timeline(routed, stop=stop_event)` |
 
-- Composition parsing and validation.
-- Instrument discovery.
-- Instrument configuration.
-- Score compilation.
-- Performance creation.
-- Performance execution.
-- Performance interruption.
-- Execution result retrieval.
-
-The CLI must use this library rather than implement a separate execution engine.
-
-The public Python API should be designed to allow other applications to own and manage performance instances directly.
-
-The exact class structure, method signatures, concurrency model, and internal module organization will be established during supervised development.
+The caller can set the supplied `threading.Event` to stop blocking playback. Each invocation owns its output connections and returns its own result, so callers can reuse a compiled or routed timeline. Automated tests can supply a substitute backend, clock, and wait function.
 
 ## 14. Ghost Conductor Integration
 
@@ -798,30 +735,9 @@ The operational skill should be finalized against the actual application interfa
 
 ## 18. Repository Organization
 
-The anticipated repository structure is:
+The source layout uses `pyproject.toml`, `src/ghost_musician/`, `tests/`, `examples/`, and `skills/ghost-musician/SKILL.md`. Implementation modules cover score validation, compilation, MIDI file import, instruments, performance, and CLI handling. The package targets Python 3.9 and newer, uses Setuptools, and carries the repository's Unlicense. `setup.sh` installs into the project virtual environment.
 
-```
-ghost-musician/
-  README.md
-  ARCHITECTURE.md
-  AGENTS.md
-  SKILL.md
-  LICENSE
-  pyproject.toml
-  src/
-    ghost_musician/
-  tests/
-  examples/
-  profiles/
-```
-
-This structure is illustrative.
-
-Existing repository files and conventions should be reviewed before restructuring the project.
-
-The internal package organization will be established during development.
-
-Machine-specific configuration, generated performances, virtual environments, credentials, and other local runtime artifacts must not be unintentionally committed to the public repository.
+Keep machine-specific configuration, generated performances, virtual environments, and credentials out of source control.
 
 ## 19. Testing Strategy
 
@@ -847,7 +763,9 @@ Automated tests should cover:
 - Structured execution results.
 - CLI input and output behavior.
 
-The implementation should allow MIDI outputs and timing dependencies to be substituted during testing.
+Automated tests substitute MIDI outputs and timing dependencies. The suite covers JSON score validation, MIDI file import, routing, tempo changes, polyphony, interruption, partial failures, cleanup, and CLI behavior.
+
+The OP-1 hardware checks verified discovery, connection, transmission for a JSON score with control changes, audible two-note MIDI file playback, and audible release during an interrupted chord. The tests measured application elapsed time. Audible response to the control changes, cross-device synchronization, and physical disconnect handling still need hardware verification.
 
 Physical hardware testing must separately verify:
 
@@ -868,30 +786,9 @@ Agent failures and application failures must be distinguishable.
 
 ## 20. Outstanding Implementation Decisions
 
-The following decisions are intentionally left open for supervised development:
+Outstanding work includes cross-platform and multi-device hardware verification, distribution beyond local installation, and end-to-end verification of the portable skill in an agent workflow. The 100,000-event cap applies to JSON compilation. Broader input-size and performance-duration limits remain open.
 
-- Exact JSON schema and versioning mechanism.
-- Representation of parallel instrument arrangements.
-- Beat units and subdivisions in different time signatures.
-- Timing precision and numeric representation.
-- Notes extending beyond pattern boundaries.
-- Overlapping notes of identical pitch, channel, and destination.
-- Ordering of simultaneous MIDI events.
-- MIDI channel numbering and default channels.
-- Default value inheritance rules.
-- Configuration file format, locations, and precedence.
-- Instrument profile format.
-- Python API class structure and method signatures.
-- Scheduler implementation and concurrency model.
-- Resource limits for composition sizes, repetitions, and performance duration.
-- Structured result schema and process exit codes.
-- Supported Python versions and operating systems.
-- Packaging and distribution details.
-- Open-source license selection.
-- Verified device-specific MIDI capabilities.
-- Final agent execution and orchestration responsibilities.
-
-These are implementation decisions within the established architecture, not unresolved fundamental architectural questions.
+Separate parallel arrangement syntax, instrument profile design, and future coordination APIs remain design work. Current scores express simultaneous parts with per-event instrument aliases. The player sends overlapping same-pitch events in timeline order, and the receiving device determines their audible behavior.
 
 ## 21. Development Approach
 
@@ -922,10 +819,4 @@ The implementation sequence may be revised by the project owner.
 
 ## 22. Architectural Status
 
-The fundamental architecture is established.
-
-Ghost Musician is a standalone, deterministic, MIDI-exclusive Python library and command-line application with a model-friendly musical data format and a unified MIDI execution engine.
-
-It supports the architectural requirements of independent musical performance and future integration with Ghost Conductor without requiring a persistent server, embedded AI, SSH management, or dependency on an agent orchestration framework.
-
-Further design work should focus on concrete implementation decisions within these established boundaries.
+The initial-release code supports score validation, compilation, MIDI file import, instrument discovery and routing, and blocking playback from the Python library and CLI. The standalone execution model remains independent of AI providers and orchestration frameworks. Section 3.2 records deferred features, and section 19 records hardware verification.

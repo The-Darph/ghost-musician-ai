@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "bpm": 100,
+  "time_signature": [4, 4],
+  "defaults": {"duration": 0.5, "velocity": 80},
+  "patterns": {
+    "duet": {
+      "measures": 1,
+      "instrument": "synth",
+      "notes": [
+        {"beat": 0, "note": 60, "duration": 2},
+        {"beat": 0, "note": 36, "instrument": "drums"},
+        {"beat": 1, "note": 42, "instrument": "drums"},
+        {"beat": 2, "note": 64, "duration": 2},
+        {"beat": 2, "note": 38, "instrument": "drums"},
+        {"beat": 3, "note": 42, "instrument": "drums"}
+      ],
+      "events": [
+        {"beat": 1.5, "type": "control_change", "control": 74, "value": 64}
+      ]
+    }
+  },
+  "arrangement": [{"pattern": "duet", "repeat": 2}]
+}

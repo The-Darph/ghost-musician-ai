@@ -39,11 +39,10 @@ Do not assume that a particular instrument, MIDI port, channel, installation pat
 1. Determine the requested execution environment.
 2. Discover available MIDI instruments using the application.
 3. Select the intended instrument.
-4. Generate a composition using the documented JSON schema.
-5. Validate the composition.
-6. Execute the composition using the application.
-7. Inspect the actual execution result.
-8. Report the outcome.
+4. Use the supplied MIDI file when the request specifies one. For newly composed material, generate a score using JSON schema version 1.
+5. Validate the selected file or JSON score and inspect the result.
+6. Run playback with the selected output and inspect the playback result.
+7. Report the outcome.
 
 If instrument selection is ambiguous and cannot be resolved using the available configuration, ask the user.
 
@@ -85,6 +84,18 @@ Do not create a replacement implementation, install missing dependencies, or mod
 
 ## Interface Reference
 
-The application's CLI commands, JSON composition schema, supported MIDI operations, and execution result format will be documented here as they are implemented.
+See the repository's README for the version 1 JSON format and `examples/six-eight.json` for a complete score. Express positions and durations as quarter-note beats, including in compound meters.
 
-Until those interfaces are implemented and documented, do not assume they are available.
+Run `ghost-musician validate --score composition.json --json` or pipe the composition into `ghost-musician validate --stdin --json`. A valid score returns `{"status":"valid","schema_version":1}` and exits 0. A score or input error exits 1 and returns `status: failed` with an `error` object containing `code`, `path`, and `message`. Use those details to correct the composition.
+
+Report validation as validation only.
+
+For an existing Standard MIDI File, run `ghost-musician validate --score performance.mid --json` followed by `ghost-musician play --score performance.mid --instrument synth --config instruments.local.json --json` once the file and output are confirmed. A successful MIDI validation returns `status: valid`, `format: midi`, and `event_count`.
+
+Use `.mid` or `.midi` files with `--score`. Standard input takes UTF-8 JSON. MIDI import supports type 0 and type 1 with ticks per quarter note, notes, and control changes. It preserves tempo changes and original channels on the selected output. Type 2, SMPTE timing, program changes, pitch bends, and SysEx produce validation errors.
+
+Run `ghost-musician instruments list --json` to discover available output names. Resolve a configured alias with `ghost-musician instruments describe synth --config instruments.local.json --json`, using the config path supplied by the execution environment. A successful description returns the exact `port` and a 1–16 `channel`. A score pattern can name a configured alias using its `instrument` property. If selection is ambiguous, ask the user which output to use.
+
+After validation and instrument selection, use `ghost-musician play --score composition.json --instrument synth --config instruments.local.json --json`. Replace the score path, alias, and config with the selected values. You can also pass a supported MIDI filename with `--score` or pipe JSON with `--stdin`. A note or control change can name an `instrument` alias to override its pattern's alias.
+
+Inspect the exit code and result. Exit 0 means the schedule completed. Exit 1 indicates a failure and can include partial sends or cleanup errors. Exit 2 indicates incorrect CLI usage. Exit 130 indicates interruption with successful cleanup. Report the actual ports, status, scheduled and cleanup message counts, and errors available in the result. Use Ctrl+C to interrupt a running CLI performance.
